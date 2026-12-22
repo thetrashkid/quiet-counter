@@ -1,14 +1,12 @@
 name: Android APK
-
 on:
   push:
     paths:
       - 'Quiet-Counter-Android-Source.tar.xz'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build-debug-apk:
     name: Build debug APK
@@ -21,10 +19,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # GitHub-hosted runners already include Android command-line tools.
+      # setup-android@v3 tries to install the removed SDK package "tools".
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
