@@ -1,15 +1,20 @@
-name: Android APK
+name: Quiet Counter Android
 on:
   push:
+    branches: [main]
     paths:
       - 'Quiet-Counter-Android-Source.tar.xz'
       - '.github/workflows/android.yml'
+      - 'functions/**'
+      - 'firebase.json'
+      - 'firestore.rules'
+      - '.firebaserc'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
-  build-debug-apk:
-    name: Build debug APK
+  build-release:
+    name: Build and publish Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -19,6 +24,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test notification digest logic
+        working-directory: functions
+        run: |
+          npm install
+          npm test
+          npm run check
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -43,13 +58,31 @@ jobs:
           gradle-version: '9.3.1'
       - name: Extract Android project
         run: tar -xJf Quiet-Counter-Android-Source.tar.xz
-      - name: Build debug APK
+      - name: Build debug and release APKs
         working-directory: quiet-counter-android
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Upload APK
+        run: |
+          gradle --no-daemon \
+            -PversionCode="$GITHUB_RUN_NUMBER" \
+            -PversionName="1.1.$GITHUB_RUN_NUMBER" \
+            :app:assembleDebug :app:assembleRelease
+      - name: Upload APK build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: quiet-counter-debug-apk
-          path: quiet-counter-android/app/build/outputs/apk/debug/app-debug.apk
+          name: quiet-counter-apks
+          path: |
+            quiet-counter-android/app/build/outputs/apk/debug/app-debug.apk
+            quiet-counter-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish downloadable GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: Quiet Counter v1.1.${{ github.run_number }}
+          body: |
+            Quiet Counter Android release.
+
+            The APK is signed with the Android debug key for direct sideloading on the paired phones. It is not a Google Play upload.
+            Score notifications require the Firebase Functions deployment described in the repository README.
+          files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
+          make_latest: true
