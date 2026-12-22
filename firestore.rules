@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function invitePath(roomId, inviteId) {
+      return /databases/$(database)/documents/rooms/$(roomId)/invites/$(inviteId);
+    }
+
+    function isMember(roomId) {
+      return signedIn()
+        && exists(roomPath(roomId))
+        && request.auth.uid in get(roomPath(roomId)).data.members;
+    }
+
+    function isMemberAfter(roomId) {
+      return signedIn()
+        && existsAfter(roomPath(roomId))
+        && request.auth.uid in getAfter(roomPath(roomId)).data.members;
+    }
+
+    match /rooms/{roomId} {
+      // A new room and its one-time invite are created in the same atomic batch.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'inviteId', 'createdAt'])
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.inviteId is string
+        && request.resource.data.createdAt is timestamp
+        && existsAfter(invitePath(roomId, request.resource.data.inviteId));
+
+      allow get: if isMember(roomId);
+      allow list: if false;
+
+      // Exactly one second person can join, using the room's unguessable invite token.
+      allow update: if signedIn()
+        && resource.data.members.size() == 1
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] == resource.data.members[0]
+        && request.resource.data.members[1] == request.auth.uid
+        && !(request.auth.uid in resource.data.members)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && existsAfter(invitePath(roomId, resource.data.inviteId))
+        && getAfter(invitePath(roomId, resource.data.inviteId)).data.joinedBy == request.auth.uid;
+
+      allow delete: if false;
+
+      match /invites/{token} {
+        // Knowing the 256-bit token is the invitation. Listing invitation documents is forbidden.
+        allow get: if signedIn();
+        allow list: if false;
+
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['joinedBy', 'active', 'createdAt'])
+          && request.resource.data.joinedBy == null
+          && request.resource.data.active == true
+          && request.resource.data.createdAt is timestamp
+          && getAfter(roomPath(roomId)).data.inviteId == token
+          && getAfter(roomPath(roomId)).data.members == [request.auth.uid];
+
+        // An invitation can be claimed once. The matching room membership update must happen
+        // in the same atomic batch, enforced by the parent room rule above.
+        allow update: if signedIn()
+          && resource.data.joinedBy == null
+          && request.resource.data.joinedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedBy'])
+          && getAfter(roomPath(roomId)).data.members.size() == 2
+          && getAfter(roomPath(roomId)).data.members[1] == request.auth.uid;
+
+        allow delete: if false;
+      }
+
+      match /scores/{uid} {
+        allow read: if isMember(roomId);
+
+        allow create: if isMemberAfter(roomId)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'score', 'position', 'createdAt', 'updatedAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 28
+          && request.resource.data.score is int
+          && request.resource.data.score >= 0
+          && request.resource.data.score <= 1000000000
+          && request.resource.data.position is int
+          && (
+            (request.resource.data.position == 0
+              && getAfter(roomPath(roomId)).data.members[0] == uid)
+            ||
+            (request.resource.data.position == 1
+              && getAfter(roomPath(roomId)).data.members.size() == 2
+              && getAfter(roomPath(roomId)).data.members[1] == uid)
+          )
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp;
+
+        allow update: if isMember(roomId)
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'score', 'updatedAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 28
+          && request.resource.data.score is int
+          && request.resource.data.score >= 0
+          && request.resource.data.score <= 1000000000
+          && request.resource.data.updatedAt is timestamp;
+
+        allow delete: if false;
+      }
+
+      match /history/{eventId} {
+        allow read: if isMember(roomId);
+
+        allow create: if isMember(roomId)
+          && request.resource.data.keys().hasOnly([
+            'actorUid', 'displayName', 'action', 'amount', 'oldScore', 'newScore', 'createdAt', 'serverCreatedAt'
+          ])
+          && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.action in ['increment', 'set']
+          && request.resource.data.createdAt is timestamp
+          && (
+            (request.resource.data.action == 'increment'
+              && request.resource.data.amount == 1)
+            ||
+            (request.resource.data.action == 'set'
+              && request.resource.data.oldScore is int
+              && request.resource.data.oldScore >= 0
+              && request.resource.data.newScore is int
+              && request.resource.data.newScore >= 0
+              && request.resource.data.newScore <= 1000000000)
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}
