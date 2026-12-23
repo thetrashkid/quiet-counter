@@ -95,7 +95,9 @@ jobs:
           body: |
             Quiet Counter Android release.
 
-            The APK is signed with the Android debug key for direct sideloading on the paired phones. It is not a Google Play upload.
-            Score notifications require the Firebase Functions deployment described in the repository README.
+            The APK is signed with the persistent Quiet Counter release key held in encrypted GitHub Actions secrets, so later versions can update in place.
+            Includes email/password login, linking of existing anonymous accounts without changing their UID, a multi-counter room list, shared room deletion, account profile pictures, back-to-rooms navigation, and a dedicated latest-ten-additions panel.
+            Publish the updated firestore.rules file to the quiet-counter Firebase project before using account profiles, room lists, shared deletion, or the additions feed.
+            Do not uninstall the existing app before linking its current anonymous account to email/password; linking preserves that account's room membership and scores.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
           make_latest: true
