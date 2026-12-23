@@ -58,9 +58,22 @@ jobs:
           gradle-version: '9.3.1'
       - name: Extract Android project
         run: tar -xJf Quiet-Counter-Android-Source.tar.xz
+      - name: Configure persistent release signing
+        shell: bash
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_SIGNING_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > quiet-counter-android/app/release-keystore.jks
+          test -s quiet-counter-android/app/release-keystore.jks
       - name: Build debug and release APKs
         working-directory: quiet-counter-android
+        env:
+          ANDROID_SIGNING_PASSWORD: ${ secrets.ANDROID_SIGNING_PASSWORD }
         run: |
+          set -euo pipefail
+          test -n "$ANDROID_SIGNING_PASSWORD"
           gradle --no-daemon \
             -PversionCode="$GITHUB_RUN_NUMBER" \
             -PversionName="1.1.$GITHUB_RUN_NUMBER" \
