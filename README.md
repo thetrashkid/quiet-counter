@@ -32,7 +32,7 @@ Before installing this app version, publish the repository's root [firestore.rul
 3. Replace the editor with the contents of [firestore.rules](firestore.rules).
 4. Click **Publish**.
 
-The new rules cover private account profiles, per-account room indexes, the latest-additions feed and member-only shared deletion. Older rules may reject those operations or the existing scoreUpdatedAt field and produce a Firestore permission error.
+The new rules cover private account profiles, membership-filtered room queries, the latest-additions feed and member-only shared deletion. The room list queries rooms by the signed-in UID in the members array. The published rules must include the same member-only list condition. Older rules may reject room-list queries or the existing scoreUpdatedAt field and produce a Firestore permission error.
 
 Profile pictures are stored as small compressed JPEG strings in each user's Firestore profile document. Firebase Storage is not required.
 
@@ -55,3 +55,8 @@ Never commit the release keystore or its password.
 
 Package name: com.quietcounter.app  
 Firebase project: quiet-counter
+
+
+## v1.1.18 Firebase rule change
+
+This version uses a query over the rooms collection with whereArrayContains("members", signedInUid) rather than separate per-user room-index documents. Its firestore.rules therefore allows room-list reads only when the query is constrained to the current user's UID. Publish the updated rules from this repository before using v1.1.18.

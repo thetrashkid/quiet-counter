@@ -46,28 +46,10 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      match /rooms/{roomId} {
-        // Each member can list only their own room index.
-        allow get, list: if signedIn() && request.auth.uid == uid;
-
-        // Room-index writes are permitted only when the caller is a member after the same
-        // atomic room-create or room-join batch.
-        allow create, update: if signedIn()
-          && request.auth.uid == uid
-          && isMemberAfter(roomId)
-          && request.resource.data.keys().hasOnly(['roomId', 'inviteCode', 'createdAt'])
-          && request.resource.data.roomId == roomId
-          && (request.resource.data.inviteCode == null || request.resource.data.inviteCode is string)
-          && request.resource.data.createdAt is timestamp;
-
-        // A member may remove either member's index while deleting the shared room.
-        allow delete: if signedIn()
-          && (request.auth.uid == uid || isMember(roomId));
-      }
     }
 
     match /rooms/{roomId} {
-      // New room and invite are created atomically, along with the creator's room index.
+      // Room, invite and initial score are created atomically.
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['members', 'inviteId', 'createdAt'])
         && request.resource.data.members == [request.auth.uid]
@@ -76,7 +58,9 @@ service cloud.firestore {
         && existsAfter(invitePath(roomId, request.resource.data.inviteId));
 
       allow get: if isMember(roomId);
-      allow list: if false;
+      // A membership-filtered query is the multi-room index. Firestore rules evaluate
+      // every potential result, so callers cannot list rooms belonging to other accounts.
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
 
       // Exactly one second person can join using the one-time invite token.
       allow update: if signedIn()
