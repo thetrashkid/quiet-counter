@@ -60,3 +60,10 @@ Firebase project: quiet-counter
 ## v1.1.18 Firebase rule change
 
 This version uses a query over the rooms collection with whereArrayContains("members", signedInUid) rather than separate per-user room-index documents. Its firestore.rules therefore allows room-list reads only when the query is constrained to the current user's UID. Publish the updated rules from this repository before using v1.1.18.
+
+
+## Personal Discord-inspired colour themes
+
+Manage account includes a horizontally swipeable carousel of 32 personal colour palettes (four base appearance styles and 28 additional themed schemes). The selected theme recolours the app locally and is saved per signed-in Firebase UID on that device. It does not modify shared rooms or affect the other participant's display. A theme must be selected again when setting up a new phone.
+
+The Android launcher icon has been restored with standard and round adaptive icon assets plus legacy density assets.
