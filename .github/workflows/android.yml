@@ -93,13 +93,12 @@ jobs:
           tag_name: v1.1.${{ github.run_number }}
           name: Quiet Counter v1.1.${{ github.run_number }}
           body: |
-            Quiet Counter Android release.
+            Quiet Counter v1.1.${{ github.run_number }}
 
-            The APK is signed with the persistent Quiet Counter release key held in encrypted GitHub Actions secrets, so later versions can update in place.
-            Fixes room creation by removing the extra room-index write and listing rooms with a membership-filtered Firestore query.
-            Fixes profile saving and avatar picking, uses a safe default display name, and adds a show-password checkbox to the login form.
-            The latest-ten-additions panel, History page, account settings, shared room deletion and local Daily reminder remain included.
-            Publish the repository's updated firestore.rules to the quiet-counter Firebase project before using this release. The rules permit only queries constrained to the signed-in UID in the room members array.
-            Do not uninstall an existing installation before linking its current anonymous account to email/password; linking preserves that account's room membership, scores and history.
+            A shared counter for two people.
+
+            This release adds in-app update checks, a verified APK download and a short startup animation. Existing counters, scores and history are kept when installing over the current app.
+
+            Publish the repository's firestore.rules to Firebase if you have not already done so. Do not uninstall the app before linking any anonymous account to email and password.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
           make_latest: true
