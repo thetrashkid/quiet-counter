@@ -97,7 +97,7 @@ jobs:
 
             A shared counter for two people.
 
-            This release draws a sparkling pink heart outline around the app icon on startup. Existing counters, scores and history are kept when installing over the current app.
+            This release fixes the startup animation replaying after phone rotation and centres the sparkling pink heart outline around the app icon. Existing counters, scores and history are kept when installing over the current app.
 
             Publish the repository's firestore.rules to Firebase if you have not already done so. Do not uninstall the app before linking any anonymous account to email and password.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
