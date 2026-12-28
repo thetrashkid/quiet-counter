@@ -97,8 +97,8 @@ jobs:
 
             A shared counter for two people.
 
-            This release completes Android Firebase Cloud Messaging support for score-change alerts. Enable Score-change alerts in the counter screen and allow Android notifications on each phone. The 9:00 pm daily reminder remains separate.
+            Profile settings now include a local 9:00 pm daily reminder toggle. Android schedules it on-device, so it works while the app is not running and requires no Firebase Cloud Functions, paid backend or billing account. It is restored after a normal device restart. Android force-stop prevents alarms until the app is opened again.
 
-            Deploy the Firebase backend if it has not already been deployed: firebase deploy --only functions,firestore:rules --project quiet-counter. Existing counters, scores and history are kept when installing over the current app. Do not uninstall the app before linking any anonymous account to email and password.
+            Score-change push alerts remain a separate optional Firebase Cloud Functions feature and are not required for the local reminder. Existing counters, scores and history are kept when installing over the current app. Do not uninstall the app before linking any anonymous account to email and password.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
           make_latest: true
