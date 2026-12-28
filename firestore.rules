@@ -25,6 +25,22 @@ service cloud.firestore {
         && request.auth.uid in getAfter(roomPath(roomId)).data.members;
     }
 
+    // Missing deletion fields on existing rooms mean the room is still open.
+    function isRoomOpen(roomId) {
+      let roomData = get(roomPath(roomId)).data;
+      return !('deleting' in roomData) || roomData.deleting != true;
+    }
+
+    function isRoomOpenAfter(roomId) {
+      let roomData = getAfter(roomPath(roomId)).data;
+      return !('deleting' in roomData) || roomData.deleting != true;
+    }
+
+    // Child records may only be removed as part of an explicit room deletion.
+    function isDeleting(roomId) {
+      return isMember(roomId) && !isRoomOpen(roomId);
+    }
+
     // Profiles are private to their owner. The compact avatar is stored as Base64 JPEG
     // in the profile document, avoiding a separate Firebase Storage bucket.
     match /users/{uid} {
@@ -63,23 +79,34 @@ service cloud.firestore {
       allow list: if signedIn() && request.auth.uid in resource.data.members;
 
       // Exactly one second person can join using the one-time invite token.
-      allow update: if signedIn()
-        && resource.data.members.size() == 1
-        && request.resource.data.members.size() == 2
-        && request.resource.data.members[0] == resource.data.members[0]
-        && request.resource.data.members[1] == request.auth.uid
-        && !(request.auth.uid in resource.data.members)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
-        && existsAfter(invitePath(roomId, resource.data.inviteId))
-        && getAfter(invitePath(roomId, resource.data.inviteId)).data.joinedBy == request.auth.uid;
+      allow update: if (
+          // One-time second-member join; closed rooms cannot accept another member.
+          signedIn()
+          && isRoomOpen(roomId)
+          && resource.data.members.size() == 1
+          && request.resource.data.members.size() == 2
+          && request.resource.data.members[0] == resource.data.members[0]
+          && request.resource.data.members[1] == request.auth.uid
+          && !(request.auth.uid in resource.data.members)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && existsAfter(invitePath(roomId, resource.data.inviteId))
+          && getAfter(invitePath(roomId, resource.data.inviteId)).data.joinedBy == request.auth.uid
+        ) || (
+          // A member may begin the app's explicit room-wide deletion flow.
+          isMember(roomId)
+          && isRoomOpen(roomId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting', 'deletingBy'])
+          && request.resource.data.deleting == true
+          && request.resource.data.deletingBy == request.auth.uid
+        );
 
-      // Only a current member can permanently remove a room.
-      allow delete: if isMember(roomId);
+      // The parent may be removed only after the deletion flow has been marked.
+      allow delete: if isDeleting(roomId);
 
       match /invites/{token} {
-        // A token is unguessable; listing is permitted only for member-driven room deletion.
+        // Invite tokens are unguessable; listing is only needed during room teardown.
         allow get: if signedIn();
-        allow list: if isMember(roomId);
+        allow list: if isDeleting(roomId);
 
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['joinedBy', 'active', 'createdAt'])
@@ -87,22 +114,25 @@ service cloud.firestore {
           && request.resource.data.active == true
           && request.resource.data.createdAt is timestamp
           && getAfter(roomPath(roomId)).data.inviteId == token
-          && getAfter(roomPath(roomId)).data.members == [request.auth.uid];
+          && getAfter(roomPath(roomId)).data.members == [request.auth.uid]
+          && isRoomOpenAfter(roomId);
 
         allow update: if signedIn()
           && resource.data.joinedBy == null
           && request.resource.data.joinedBy == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedBy'])
+          && isRoomOpen(roomId)
           && getAfter(roomPath(roomId)).data.members.size() == 2
           && getAfter(roomPath(roomId)).data.members[1] == request.auth.uid;
 
-        allow delete: if isMember(roomId);
+        allow delete: if isDeleting(roomId);
       }
 
       match /scores/{uid} {
         allow read: if isMember(roomId);
 
         allow create: if isMemberAfter(roomId)
+          && isRoomOpenAfter(roomId)
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['uid', 'name', 'score', 'position', 'createdAt', 'updatedAt', 'scoreUpdatedAt', 'avatarBase64'])
           && request.resource.data.uid == uid
@@ -129,6 +159,7 @@ service cloud.firestore {
             || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
 
         allow update: if isMember(roomId)
+          && isRoomOpen(roomId)
           && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'score', 'updatedAt', 'scoreUpdatedAt', 'avatarBase64'])
           && request.resource.data.uid == uid
@@ -144,14 +175,16 @@ service cloud.firestore {
             || request.resource.data.avatarBase64 == null
             || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
 
-        allow delete: if isMember(roomId);
+        allow delete: if isDeleting(roomId);
       }
 
       match /notificationPreferences/{uid} {
+        // Registration tokens are private to the account that owns them.
         allow get: if isMember(roomId) && request.auth.uid == uid;
-        allow list: if isMember(roomId);
+        allow list: if false;
 
         allow create, update: if isMember(roomId)
+          && isRoomOpen(roomId)
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['uid', 'enabled', 'token', 'updatedAt'])
           && request.resource.data.uid == uid
@@ -159,18 +192,20 @@ service cloud.firestore {
           && (request.resource.data.token == null || request.resource.data.token is string)
           && request.resource.data.updatedAt is timestamp;
 
-        allow delete: if isMember(roomId);
+        allow delete: if isDeleting(roomId);
       }
 
       match /notificationBatches/{uid} {
-        allow get, list, delete: if isMember(roomId);
-        allow create, update: if false;
+        // Digest batches are server-only; clients may delete them only during room teardown.
+        allow read, create, update: if false;
+        allow delete: if isDeleting(roomId);
       }
 
       match /adds/{eventId} {
         allow read: if isMember(roomId);
 
         allow create: if isMember(roomId)
+          && isRoomOpen(roomId)
           && request.resource.data.keys().hasOnly(['actorUid', 'displayName', 'amount', 'createdAt', 'serverCreatedAt'])
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.displayName is string
@@ -179,13 +214,14 @@ service cloud.firestore {
           && request.resource.data.createdAt is timestamp;
 
         allow update: if false;
-        allow delete: if isMember(roomId);
+        allow delete: if isDeleting(roomId);
       }
 
       match /history/{eventId} {
         allow read: if isMember(roomId);
 
         allow create: if isMember(roomId)
+          && isRoomOpen(roomId)
           && request.resource.data.keys().hasOnly([
             'actorUid', 'displayName', 'action', 'amount', 'oldScore', 'newScore', 'createdAt', 'serverCreatedAt'
           ])
@@ -207,7 +243,7 @@ service cloud.firestore {
           );
 
         allow update: if false;
-        allow delete: if isMember(roomId);
+        allow delete: if isDeleting(roomId);
       }
     }
   }

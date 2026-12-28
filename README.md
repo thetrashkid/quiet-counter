@@ -24,7 +24,7 @@ The **Daily reminder** switch is in **Manage account → Notifications**. It sch
 
 The leaderboard shows each person's profile picture in a square tile beside their name, with the full image fitted inside instead of being cropped to a circle. Only the avatar is copied into that person's score document in a room; email and the rest of the account profile remain private to the owner.
 
-Publish the updated Firestore security rules once so members can read the avatar copy in their shared room:
+Publish the updated Firestore security rules once so members can read the avatar copy in their shared room. The rules also keep notification registration tokens private to their owner and restrict nested-record deletion to the app's room-wide deletion flow:
 
     firebase deploy --only firestore:rules --project quiet-counter
 
