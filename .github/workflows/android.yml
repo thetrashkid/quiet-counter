@@ -97,8 +97,10 @@ jobs:
 
             A shared counter for two people.
 
-            Profile settings now include a local 9:00 pm daily reminder toggle. Android schedules it on-device, so it works while the app is not running and requires no Firebase Cloud Functions, paid backend or billing account. It is restored after a normal device restart. Android force-stop prevents alarms until the app is opened again.
+            Profile settings include a local 9:00 pm daily reminder toggle. Android schedules it on-device, so it works while the app is not running and requires no Firebase Cloud Functions, paid backend or billing account. Android force-stop prevents alarms until the app is opened again.
 
-            Score-change push alerts remain a separate optional Firebase Cloud Functions feature and are not required for the local reminder. Existing counters, scores and history are kept when installing over the current app. Do not uninstall the app before linking any anonymous account to email and password.
+            Leaderboard cards now show both members' profile pictures in square, uncropped tiles. Only the avatar is copied into each member's room score record; account email remains private. Publish the updated Firestore Rules once with: firebase deploy --only firestore:rules --project quiet-counter. This does not deploy Cloud Functions or require Blaze billing. Score-change push alerts remain separate and optional.
+
+            Existing counters, scores and history are kept when installing over the current app. Do not uninstall the app before linking any anonymous account to email and password.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk
           make_latest: true

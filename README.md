@@ -19,3 +19,13 @@ GitHub Actions builds and publishes signed Android APKs. The release key and pas
 The **Daily reminder** switch is in **Manage account → Notifications**. It schedules a local 9:00 pm reminder on this phone and only reminds you if you have not updated your score that day. Android handles the scheduled alarm, so the app does not need to be running and no Firebase Cloud Functions or paid service is required. Allow Quiet Counter notifications in Android when prompted. Android's force-stop action prevents scheduled alarms from running until the app is opened again; after a normal restart, the app restores the reminder.
 
 **Score-change alerts** are a separate optional remote push feature for changes made by the other person. They require the Firebase Cloud Functions backend. Deploying Cloud Functions requires Firebase's Blaze billing plan, so leave that feature undeployed if you want to keep the project on the no-billing Spark plan. The local daily reminder does not depend on score-change alerts.
+
+## Room profile pictures
+
+The leaderboard shows each person's profile picture in a square tile beside their name, with the full image fitted inside instead of being cropped to a circle. Only the avatar is copied into that person's score document in a room; email and the rest of the account profile remain private to the owner.
+
+Publish the updated Firestore security rules once so members can read the avatar copy in their shared room:
+
+    firebase deploy --only firestore:rules --project quiet-counter
+
+This deploys Firestore Rules only. It does not deploy Cloud Functions or require enabling Firebase Blaze billing.

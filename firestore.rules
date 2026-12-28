@@ -104,7 +104,7 @@ service cloud.firestore {
 
         allow create: if isMemberAfter(roomId)
           && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'score', 'position', 'createdAt', 'updatedAt', 'scoreUpdatedAt'])
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'score', 'position', 'createdAt', 'updatedAt', 'scoreUpdatedAt', 'avatarBase64'])
           && request.resource.data.uid == uid
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -123,11 +123,14 @@ service cloud.firestore {
           )
           && request.resource.data.createdAt is timestamp
           && request.resource.data.updatedAt is timestamp
-          && request.resource.data.scoreUpdatedAt is timestamp;
+          && request.resource.data.scoreUpdatedAt is timestamp
+          && (!('avatarBase64' in request.resource.data)
+            || request.resource.data.avatarBase64 == null
+            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
 
         allow update: if isMember(roomId)
           && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'score', 'updatedAt', 'scoreUpdatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'score', 'updatedAt', 'scoreUpdatedAt', 'avatarBase64'])
           && request.resource.data.uid == uid
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -136,7 +139,10 @@ service cloud.firestore {
           && request.resource.data.score >= 0
           && request.resource.data.score <= 1000000000
           && request.resource.data.updatedAt is timestamp
-          && (!('scoreUpdatedAt' in request.resource.data) || request.resource.data.scoreUpdatedAt is timestamp);
+          && (!('scoreUpdatedAt' in request.resource.data) || request.resource.data.scoreUpdatedAt is timestamp)
+          && (!('avatarBase64' in request.resource.data)
+            || request.resource.data.avatarBase64 == null
+            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
 
         allow delete: if isMember(roomId);
       }
