@@ -158,6 +158,7 @@ service cloud.firestore {
             || request.resource.data.avatarBase64 == null
             || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
 
+        // Normal score edits retain the full field validation below.
         allow update: if isMember(roomId)
           && isRoomOpen(roomId)
           && request.auth.uid == uid
@@ -171,6 +172,17 @@ service cloud.firestore {
           && request.resource.data.score <= 1000000000
           && request.resource.data.updatedAt is timestamp
           && (!('scoreUpdatedAt' in request.resource.data) || request.resource.data.scoreUpdatedAt is timestamp)
+          && (!('avatarBase64' in request.resource.data)
+            || request.resource.data.avatarBase64 == null
+            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
+
+        // Avatar-only propagation must remain possible for older score documents that
+        // predate one of the score metadata fields checked by the normal update rule.
+        // It is restricted to the signed-in owner of this score and changes no score data.
+        allow update: if isMember(roomId)
+          && isRoomOpen(roomId)
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatarBase64'])
           && (!('avatarBase64' in request.resource.data)
             || request.resource.data.avatarBase64 == null
             || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
