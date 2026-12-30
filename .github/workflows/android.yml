@@ -19,11 +19,11 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Set up Java
+      - name: Set up Java for Firestore emulator
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -31,9 +31,15 @@ jobs:
       - name: Test notification digest logic
         working-directory: functions
         run: |
-          npm install
+          npm ci
           npm test
+          npm run test:rules
           npm run check
+      - name: Set up Java for Android build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -99,7 +105,9 @@ jobs:
 
             Profile settings include a local 9:00 pm daily reminder toggle. Android schedules it on-device, so it works while the app is not running and requires no Firebase Cloud Functions, paid backend or billing account. Android force-stop prevents alarms until the app is opened again.
 
-            Leaderboard cards now show both members' profile pictures in square, uncropped tiles. Only the avatar is copied into each member's room score record; account email remains private. Publish the updated Firestore Rules once with: firebase deploy --only firestore:rules --project quiet-counter. This does not deploy Cloud Functions or require Blaze billing. Score-change push alerts remain separate and optional.
+            Leaderboard cards show both members' profile pictures in square, uncropped tiles. Avatar decoding is size- and dimension-bounded, and Firestore only permits each member to update their own avatar. Score changes are now atomically linked to matching history/add records so members cannot fabricate activity-feed entries. Account email and FCM registration tokens remain private.
+
+            Install this update on both phones before publishing the updated root Firestore Rules with: firebase deploy --only firestore:rules --project quiet-counter. This rules deployment does not deploy Cloud Functions or require Blaze billing. Score-change push alerts remain separate and optional.
 
             Existing counters, scores and history are kept when installing over the current app. Do not uninstall the app before linking any anonymous account to email and password.
           files: quiet-counter-android/app/build/outputs/apk/release/app-release.apk

@@ -13,6 +13,26 @@ service cloud.firestore {
       return /databases/$(database)/documents/rooms/$(roomId)/invites/$(inviteId);
     }
 
+    function scorePath(roomId, uid) {
+      return /databases/$(database)/documents/rooms/$(roomId)/scores/$(uid);
+    }
+
+    function historyPath(roomId, eventId) {
+      return /databases/$(database)/documents/rooms/$(roomId)/history/$(eventId);
+    }
+
+    function addsPath(roomId, eventId) {
+      return /databases/$(database)/documents/rooms/$(roomId)/adds/$(eventId);
+    }
+
+    function validAvatar(data) {
+      return !('avatarBase64' in data)
+        || data.avatarBase64 == null
+        || (data.avatarBase64 is string
+          && data.avatarBase64.size() <= 240000
+          && data.avatarBase64.matches('^/9j/.*'));
+    }
+
     function isMember(roomId) {
       return signedIn()
         && exists(roomPath(roomId))
@@ -55,9 +75,7 @@ service cloud.firestore {
         && request.resource.data.displayName.size() <= 28
         && request.resource.data.email is string
         && request.resource.data.email.size() <= 254
-        && (!('avatarBase64' in request.resource.data)
-          || request.resource.data.avatarBase64 == null
-          || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000))
+        && validAvatar(request.resource.data)
         && request.resource.data.updatedAt is timestamp;
 
       allow delete: if false;
@@ -118,6 +136,7 @@ service cloud.firestore {
           && isRoomOpenAfter(roomId);
 
         allow update: if signedIn()
+          && resource.data.active == true
           && resource.data.joinedBy == null
           && request.resource.data.joinedBy == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedBy'])
@@ -154,38 +173,59 @@ service cloud.firestore {
           && request.resource.data.createdAt is timestamp
           && request.resource.data.updatedAt is timestamp
           && request.resource.data.scoreUpdatedAt is timestamp
-          && (!('avatarBase64' in request.resource.data)
-            || request.resource.data.avatarBase64 == null
-            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
+          && validAvatar(request.resource.data);
 
         // Normal score edits retain the full field validation below.
+        // A score transition must be atomic with a matching history event and, for
+        // increments, a matching recent-add event. This prevents fabricated feed rows.
         allow update: if isMember(roomId)
           && isRoomOpen(roomId)
           && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'score', 'updatedAt', 'scoreUpdatedAt', 'avatarBase64'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'score', 'updatedAt', 'scoreUpdatedAt', 'lastEventId', 'lastAction'
+          ])
           && request.resource.data.uid == uid
-          && request.resource.data.name is string
-          && request.resource.data.name.size() > 0
-          && request.resource.data.name.size() <= 28
           && request.resource.data.score is int
           && request.resource.data.score >= 0
           && request.resource.data.score <= 1000000000
+          && request.resource.data.score != resource.data.score
           && request.resource.data.updatedAt is timestamp
-          && (!('scoreUpdatedAt' in request.resource.data) || request.resource.data.scoreUpdatedAt is timestamp)
-          && (!('avatarBase64' in request.resource.data)
-            || request.resource.data.avatarBase64 == null
-            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
+          && request.resource.data.scoreUpdatedAt is timestamp
+          && request.resource.data.lastEventId is string
+          && request.resource.data.lastEventId.matches('^[A-Za-z0-9_-]{1,64}$')
+          && (!('lastEventId' in resource.data) || request.resource.data.lastEventId != resource.data.lastEventId)
+          && request.resource.data.lastAction in ['increment', 'set']
+          && !exists(historyPath(roomId, request.resource.data.lastEventId))
+          && existsAfter(historyPath(roomId, request.resource.data.lastEventId))
+          && getAfter(historyPath(roomId, request.resource.data.lastEventId)).data.actorUid == uid
+          && getAfter(historyPath(roomId, request.resource.data.lastEventId)).data.action == request.resource.data.lastAction
+          && (
+            (request.resource.data.lastAction == 'increment'
+              && resource.data.score is int
+              && request.resource.data.score == resource.data.score + 1
+              && !exists(addsPath(roomId, request.resource.data.lastEventId))
+              && existsAfter(addsPath(roomId, request.resource.data.lastEventId))
+              && getAfter(addsPath(roomId, request.resource.data.lastEventId)).data.actorUid == uid)
+            ||
+            (request.resource.data.lastAction == 'set' && resource.data.score is int)
+          );
 
-        // Avatar-only propagation must remain possible for older score documents that
-        // predate one of the score metadata fields checked by the normal update rule.
-        // It is restricted to the signed-in owner of this score and changes no score data.
+        // Only the owner of this leaderboard record may rename it or update its avatar.
+        allow update: if isMember(roomId)
+          && isRoomOpen(roomId)
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt', 'avatarBase64'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 28
+          && request.resource.data.updatedAt is timestamp
+          && validAvatar(request.resource.data);
+
         allow update: if isMember(roomId)
           && isRoomOpen(roomId)
           && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatarBase64'])
-          && (!('avatarBase64' in request.resource.data)
-            || request.resource.data.avatarBase64 == null
-            || (request.resource.data.avatarBase64 is string && request.resource.data.avatarBase64.size() <= 350000));
+          && validAvatar(request.resource.data);
 
         allow delete: if isDeleting(roomId);
       }
@@ -201,7 +241,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['uid', 'enabled', 'token', 'updatedAt'])
           && request.resource.data.uid == uid
           && request.resource.data.enabled is bool
-          && (request.resource.data.token == null || request.resource.data.token is string)
+          && (request.resource.data.token == null
+            || (request.resource.data.token is string && request.resource.data.token.size() <= 4096))
           && request.resource.data.updatedAt is timestamp;
 
         allow delete: if isDeleting(roomId);
@@ -222,8 +263,17 @@ service cloud.firestore {
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.displayName is string
           && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 28
           && request.resource.data.amount == 1
-          && request.resource.data.createdAt is timestamp;
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.serverCreatedAt == request.time
+          && getAfter(scorePath(roomId, request.auth.uid)).data.lastEventId == eventId
+          && getAfter(scorePath(roomId, request.auth.uid)).data.lastAction == 'increment'
+          && getAfter(scorePath(roomId, request.auth.uid)).data.name == request.resource.data.displayName
+          && getAfter(scorePath(roomId, request.auth.uid)).data.scoreUpdatedAt == request.resource.data.createdAt
+          && get(scorePath(roomId, request.auth.uid)).data.score is int
+          && getAfter(scorePath(roomId, request.auth.uid)).data.score == get(scorePath(roomId, request.auth.uid)).data.score + 1
+          && existsAfter(historyPath(roomId, eventId));
 
         allow update: if false;
         allow delete: if isDeleting(roomId);
@@ -240,16 +290,29 @@ service cloud.firestore {
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.displayName is string
           && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 28
           && request.resource.data.action in ['increment', 'set']
           && request.resource.data.createdAt is timestamp
+          && request.resource.data.serverCreatedAt == request.time
+          && getAfter(scorePath(roomId, request.auth.uid)).data.lastEventId == eventId
+          && getAfter(scorePath(roomId, request.auth.uid)).data.lastAction == request.resource.data.action
+          && getAfter(scorePath(roomId, request.auth.uid)).data.name == request.resource.data.displayName
+          && getAfter(scorePath(roomId, request.auth.uid)).data.scoreUpdatedAt == request.resource.data.createdAt
+          && get(scorePath(roomId, request.auth.uid)).data.score is int
+          && getAfter(scorePath(roomId, request.auth.uid)).data.score is int
+          && getAfter(scorePath(roomId, request.auth.uid)).data.score != get(scorePath(roomId, request.auth.uid)).data.score
           && (
             (request.resource.data.action == 'increment'
-              && request.resource.data.amount == 1)
+              && request.resource.data.amount == 1
+              && !('oldScore' in request.resource.data)
+              && !('newScore' in request.resource.data)
+              && getAfter(scorePath(roomId, request.auth.uid)).data.score == get(scorePath(roomId, request.auth.uid)).data.score + 1)
             ||
             (request.resource.data.action == 'set'
-              && request.resource.data.oldScore is int
+              && !('amount' in request.resource.data)
+              && request.resource.data.oldScore == get(scorePath(roomId, request.auth.uid)).data.score
+              && request.resource.data.newScore == getAfter(scorePath(roomId, request.auth.uid)).data.score
               && request.resource.data.oldScore >= 0
-              && request.resource.data.newScore is int
               && request.resource.data.newScore >= 0
               && request.resource.data.newScore <= 1000000000)
           );
